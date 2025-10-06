@@ -1,0 +1,6 @@
+com/example/collector/controller/ApiController.class
+com/example/collector/service/MetricsPoller.class
+com/example/collector/config/InstancesConfig.class
+com/example/collector/controller/DashboardController.class
+com/example/collector/model/MetricsSnapshot.class
+com/example/collector/CollectorApplication.class

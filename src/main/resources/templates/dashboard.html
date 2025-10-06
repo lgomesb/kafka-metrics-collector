@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Collector Dashboard</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@2.9.4/dist/Chart.min.js"></script>
+    <style>
+        body {
+            padding: 20px;
+            background-color: #f8f9fa;
+            color: #212529;
+            transition: background 0.3s, color 0.3s;
+        }
+
+        body.dark-mode {
+            background-color: #181a1b;
+            color: #e0e0e0;
+        }
+
+        .card {
+            margin-bottom: 20px;
+            background-color: #fff;
+            transition: background 0.3s, color 0.3s;
+        }
+
+        body.dark-mode .card {
+            background-color: #23272b;
+            color: #e0e0e0;
+        }
+
+        .instance-row {
+            cursor: pointer;
+        }
+
+        pre {
+            white-space: pre-wrap;
+        }
+
+        .btn-toggle-mode {
+            position: absolute;
+            top: 20px;
+            right: 30px;
+            z-index: 10;
+        }
+    </style>
+</head>
+
+<body>
+    <button class="btn btn-secondary btn-toggle-mode" id="toggleModeBtn" onclick="toggleMode()">Modo Dark</button>
+    <div class="container-fluid">
+        <h2>Kafka Metrics Collector</h2>
+        <p id="dashboardDescription"></p>
+        <script>
+            window.dashboardDescription = "Consolidado (AGGREGATE) — e opção de expandir cada instância.";
+            document.getElementById('dashboardDescription').textContent = window.dashboardDescription;
+        </script>
+
+        <div class="row">
+            <div class="col-md-8">
+                <div class="card">
+                    <div class="card-body">
+                        <h5 class="card-title">Latência média (ms) — série temporal</h5>
+                        <canvas id="latencyChart" height="120"></canvas>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-body">
+                        <h5 class="card-title">Contadores (sucesso / erro) — série temporal</h5>
+                        <canvas id="countersChart" height="120"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-md-4">
+                <div class="card">
+                    <div class="card-body">
+                        <h5 class="card-title">Instâncias</h5>
+                        <ul id="instancesList" class="list-group">
+                            <select id="instanceSelector" class="form-control mb-3" style="max-width:200px;"
+                                onchange="updateCharts(this.value)">
+                                <option value="AGGREGATE">AGGREGATE</option>
+                                <option value="http://localhost:8080/product-order/actuator/metrics/custom">INSTANCE_ONE
+                                </option>
+                                <option value="http://localhost:8080/product-order/actuator/metrics/custom/two">
+                                    INSTANCE_TWO</option>
+                            </select>
+                        </ul>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-body">
+                        <h5 class="card-title">Detalhe da instância</h5>
+                        <div id="instanceDetail"><em>Selecione uma instância para ver detalhes.</em></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script th:inline="none">
+        // Data injected by controller
+        const dataMap = /*[[${dataJson}]]*/ {};
+
+        // Convert server-side map (object keys) into arrays for charts
+        function prepareSeries(key, limit = 100) {
+            const arrFull = dataMap[key] || [];
+            const arr = arrFull.slice(-limit); // ✅ Mantém só os últimos 100
+            const labels = arr.map(s => new Date(s.timestamp).toLocaleTimeString());
+            const latency = arr.map(s => s.latencyMeanMs);
+            const success = arr.map(s => s.successCount);
+            const errors = arr.map(s => s.errorCount);
+            return { labels, latency, success, errors };
+        }
+
+
+        // Build instance list
+        const instances = Object.keys(dataMap).filter(k => k !== 'AGGREGATE').sort();
+        const instancesList = document.getElementById('instancesList');
+        const selector = document.getElementById('instanceSelector');
+        instances.forEach(inst => {
+            const li = document.createElement('li');
+            li.className = 'list-group-item instance-row';
+            li.textContent = inst;
+            li.onclick = () => showInstanceDetail(inst);
+            instancesList.appendChild(li);
+
+        });
+
+        instances.forEach(inst => {
+            const opt = document.createElement('option');
+            opt.value = inst;
+            opt.textContent = inst;
+            selector.appendChild(opt);
+        });
+
+
+        function showInstanceDetail(inst) {
+            const arr = dataMap[inst] || [];
+            const html = ['<pre>'];
+            html.push('Últimos pontos: ' + arr.length);
+            arr.slice(-20).forEach(s => {
+                html.push(new Date(s.timestamp).toLocaleString() +
+                    ' | success=' + s.successCount +
+                    ' | errors=' + s.errorCount +
+                    ' | lat(ms)=' + s.latencyMeanMs);
+            });
+            html.push('</pre>');
+            document.getElementById('instanceDetail').innerHTML = html.join('\n');
+
+        }
+
+        // Aggregate chart
+        let aggregateKey = 'AGGREGATE';
+        const aggSeries = prepareSeries(aggregateKey);
+
+        const ctx = document.getElementById('latencyChart').getContext('2d');
+        const latencyChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: aggSeries.labels,
+                datasets: [{
+                    label: 'Latência média (ms) -' + aggregateKey,
+                    data: aggSeries.latency,
+                    fill: false,
+                    lineTension: 0.1,
+                    borderColor: 'rgba(75, 192, 192, 1)',
+                    backgroundColor: 'rgba(75, 192, 192, 0.4)',
+                    pointRadius: 2
+                }]
+            },
+            options: { responsive: true, maintainAspectRatio: true }
+        });
+
+        const ctx2 = document.getElementById('countersChart').getContext('2d');
+        const countersChart = new Chart(ctx2, {
+            type: 'line',
+            data: {
+                labels: aggSeries.labels,
+                datasets: [
+                    { label: 'Sucesso - ' + aggregateKey, 
+                       data: aggSeries.success, 
+                       fill: false, lineTension: 0.1, 
+                       borderColor: 'rgba(54, 162, 235, 1)', 
+                       backgroundColor: 'rgba(54, 162, 235, 0.4)', 
+                       pointRadius: 2 
+                    },
+                    { label: 'Erros - ' + aggregateKey, 
+                       data: aggSeries.errors, 
+                       fill: false, lineTension: 0.1, 
+                       borderColor: 'rgba(255, 99, 132, 1)', 
+                       backgroundColor: 'rgba(255, 99, 132, 0.4)', 
+                       pointRadius: 2 
+                    }
+                ]
+            },
+            options: { responsive: true, maintainAspectRatio: true }
+        });
+
+
+
+        selector.onchange = () => updateCharts(selector.value);
+
+        function updateCharts(key) {
+            let selectLabel = selector.options[selector.selectedIndex].textContent;
+            const s = prepareSeries(key, 100);
+            latencyChart.data.labels = s.labels;
+            latencyChart.data.datasets[0].data = s.latency;
+            latencyChart.data.datasets[0].label = key === 'AGGREGATE' ? 'Latência média (ms) - AGGREGATE' : 'Latência média (ms) - ' + selectLabel;
+            latencyChart.update();
+
+            countersChart.data.labels = s.labels;
+            countersChart.data.datasets[0].data = s.success;
+            countersChart.data.datasets[0].label = key === 'AGGREGATE' ? 'Sucesso - AGGREGATE' : 'Sucesso - ' + selectLabel;
+            countersChart.data.datasets[1].data = s.errors;
+            countersChart.data.datasets[1].label = key === 'AGGREGATE' ? 'Erros - AGGREGATE' : 'Erros - ' + selectLabel;
+            countersChart.update();
+
+            document.getElementById('dashboardDescription').textContent = (key === 'AGGREGATE' ? window.dashboardDescription : 'Detalhes da instância: ' + selectLabel);
+            showInstanceDetail(key);
+            aggregateKey = key;
+            
+            ;
+
+        }
+
+
+        // Refresh UI periodically (every 5s) by reloading page data section
+        setInterval(() => {
+            if (document.visibilityState !== 'visible') return; // ✅ Só atualiza se aba estiver ativa
+
+            fetch(window.location.href + 'api/snapshot')
+                .then(r => r.json())
+                .then(json => {
+                    Object.keys(dataMap).forEach(k => delete dataMap[k]);
+                    Object.keys(json).forEach(k => dataMap[k] = json[k]);
+
+                    const currentKey = selector.value;
+                    const s = prepareSeries(currentKey, 100); // ✅ Limite de 100 pontos
+                    latencyChart.data.labels = s.labels;
+                    latencyChart.data.datasets[0].data = s.latency;
+                    latencyChart.update();
+
+                    countersChart.data.labels = s.labels;
+                    countersChart.data.datasets[0].data = s.success;
+                    countersChart.data.datasets[1].data = s.errors;
+                    countersChart.update();
+                });
+
+
+            const opt = document.createElement('option');
+            // opt.value = inst;
+            // opt.textContent = inst;
+            // selector.appendChild(opt);
+
+        }, 10000); // ✅ Atualiza a cada 10s
+
+        // Função para atualizar cores dos gráficos conforme o modo
+        function updateChartColors(isDark) {
+            // Latência
+            latencyChart.options.scales = {
+                xAxes: [{ 
+                    ticks: { fontColor: isDark ? '#e0e0e0' : '#212529' },
+                    gridLines: { color: isDark ? '#444' : '#ccc' }
+                }],
+                yAxes: [{ 
+                    ticks: { fontColor: isDark ? '#e0e0e0' : '#212529' },
+                    gridLines: { color: isDark ? '#444' : '#ccc' }
+                }]
+            };
+            latencyChart.options.legend = {
+                labels: { fontColor: isDark ? '#e0e0e0' : '#212529' }
+            };
+            // Contadores
+            countersChart.options.scales = {
+                xAxes: [{ 
+                    ticks: { fontColor: isDark ? '#e0e0e0' : '#212529' },
+                    gridLines: { color: isDark ? '#444' : '#ccc' }
+                }],
+                yAxes: [{ 
+                    ticks: { fontColor: isDark ? '#e0e0e0' : '#212529' },
+                    gridLines: { color: isDark ? '#444' : '#ccc' }
+                }]
+            };
+            countersChart.options.legend = {
+                labels: { fontColor: isDark ? '#e0e0e0' : '#212529' }
+            };
+            latencyChart.update();
+            countersChart.update();
+        }
+
+        // Dark/Light mode toggle
+        function toggleMode() {
+            const body = document.body;
+            body.classList.toggle('dark-mode');
+            const btn = document.getElementById('toggleModeBtn');
+            const isDark = body.classList.contains('dark-mode');
+            btn.textContent = isDark ? 'Modo Light' : 'Modo Dark';
+            updateChartColors(isDark);
+        }
+
+        // Opcional: manter modo escolhido após reload
+        document.addEventListener('DOMContentLoaded', () => {
+            const isDark = localStorage.getItem('dashboardMode') === 'dark';
+            if (isDark) {
+                document.body.classList.add('dark-mode');
+                document.getElementById('toggleModeBtn').textContent = 'Modo Light';
+            }
+            updateChartColors(isDark);
+        });
+        document.getElementById('toggleModeBtn').addEventListener('click', () => {
+            if (document.body.classList.contains('dark-mode')) {
+                localStorage.setItem('dashboardMode', 'dark');
+            } else {
+                localStorage.setItem('dashboardMode', 'light');
+            }
+        });
+    </script>
+</body>
+
+</html>

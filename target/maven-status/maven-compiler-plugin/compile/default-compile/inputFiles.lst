@@ -1,0 +1,6 @@
+/home/leandro/Projetos/local/java/kafka-metrics-collector/src/main/java/com/example/collector/service/MetricsPoller.java
+/home/leandro/Projetos/local/java/kafka-metrics-collector/src/main/java/com/example/collector/controller/DashboardController.java
+/home/leandro/Projetos/local/java/kafka-metrics-collector/src/main/java/com/example/collector/config/InstancesConfig.java
+/home/leandro/Projetos/local/java/kafka-metrics-collector/src/main/java/com/example/collector/model/MetricsSnapshot.java
+/home/leandro/Projetos/local/java/kafka-metrics-collector/src/main/java/com/example/collector/CollectorApplication.java
+/home/leandro/Projetos/local/java/kafka-metrics-collector/src/main/java/com/example/collector/controller/ApiController.java
